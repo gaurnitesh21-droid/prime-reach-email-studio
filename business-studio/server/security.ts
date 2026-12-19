@@ -6,7 +6,7 @@ export const cookie=(r:Request,key:string)=>r.headers.get('Cookie')?.split(';').
 export const setCookie=(key:string,value:string,age:number)=>key+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
 export const securityHeaders={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Strict-Transport-Security':'max-age=31536000','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"};
 export function problem(error:string,status:number,extra:Record<string,string>={}){return new Response(JSON.stringify({error}),{status,headers:{...securityHeaders,'Content-Type':'application/json; charset=utf-8',...extra}})}
-export function secureResponse(r:Response){const h=new Headers(r.headers);for(const [k,v] of Object.entries(securityHeaders))h.set(k,v);return new Response(r.body,{status:r.status,statusText:r.statusText,headers:h})}
+export function secureResponse(r:Response,editor=false){const h=new Headers(r.headers);for(const [k,v] of Object.entries(securityHeaders)){if(editor&&k==='Content-Security-Policy'&&h.has(k))continue;h.set(k,editor&&k==='X-Frame-Options'?'SAMEORIGIN':v)}return new Response(r.body,{status:r.status,statusText:r.statusText,headers:h})}
 export function requestGate(r:Request,origin:string){
  const url=new URL(r.url);if(!origin||!origin.startsWith('https://')||url.origin!==origin)return problem('Unconfigured origin',503);
  const callback=['/api/auth/login','/api/auth/callback','/api/mail/oauth/callback','/api/integrations/oauth/callback'].includes(url.pathname)&&r.method==='GET';
@@ -37,6 +37,7 @@ export async function rate(db:D1Database,scope:string,identity:string,limit:numb
  const window=Math.floor(t/seconds),end=(window+1)*seconds,bucket=await hash(scope+':'+identity+':'+window);
  // Atomic capped counter; concurrent callers cannot exceed the limit.
  const row=await db.prepare('INSERT INTO request_buckets(bucket,hits,expires_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 WHERE hits<? RETURNING hits').bind(bucket,end,limit).first<{hits:number}>();
+ if(row?.hits===1)await db.prepare('DELETE FROM request_buckets WHERE expires_at<=?').bind(t).run();
  return row?null:problem('Too many requests. Try again shortly.',429,{'Retry-After':String(end-t)});
 }
 export async function loginRate(r:Request,db:D1Database,secret:string,scope:string,limit:number,t=epoch()){
