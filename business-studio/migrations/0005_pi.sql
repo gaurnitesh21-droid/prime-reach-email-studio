@@ -38,3 +38,11 @@ CREATE TABLE pi_layout_versions (
 );
 CREATE UNIQUE INDEX pi_layout_published ON pi_layout_versions(layout) WHERE status='published';
 CREATE TRIGGER pi_layout_immutable BEFORE UPDATE OF layout,version,settings,author_id ON pi_layout_versions BEGIN SELECT RAISE(ABORT,'immutable_layout'); END;
+
+-- Reject a stale master snapshot at the exact point the invoice number is reserved.
+CREATE TRIGGER pi_snapshot_active_guard BEFORE INSERT ON pi_documents BEGIN
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM pi_masters WHERE id=json_extract(NEW.snapshot,'$.customer.id') AND kind='customers' AND archived_at IS NULL AND version=json_extract(NEW.snapshot,'$.customer.version')) THEN RAISE(ABORT,'stale_master') END;
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM pi_masters WHERE id=NEW.seller_id AND kind='sellers' AND archived_at IS NULL AND version=json_extract(NEW.snapshot,'$.seller.version')) THEN RAISE(ABORT,'stale_master') END;
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM pi_masters WHERE id=json_extract(NEW.snapshot,'$.bank.id') AND kind='banks' AND seller_id=NEW.seller_id AND archived_at IS NULL AND version=json_extract(NEW.snapshot,'$.bank.version')) THEN RAISE(ABORT,'stale_master') END;
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM json_each(NEW.snapshot,'$.items') j WHERE NOT EXISTS(SELECT 1 FROM pi_masters m WHERE m.id=json_extract(j.value,'$.id') AND m.kind='products' AND m.archived_at IS NULL AND m.version=json_extract(j.value,'$.masterVersion'))) THEN RAISE(ABORT,'stale_master') END;
+END;
