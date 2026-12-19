@@ -1,4 +1,5 @@
 -- CRM phase 2: additive migration. Existing records remain intact.
+ALTER TABLE audit_log ADD COLUMN detail TEXT NOT NULL DEFAULT '';
 ALTER TABLE accounts ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE contacts ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE deals ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
