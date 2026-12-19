@@ -28,7 +28,7 @@ jobs:
       - name: Record production dependency audit
         run: |
           npm audit --omit=dev --json > npm-audit-production.json || true
-          node -e "const a=require('./npm-audit-production.json'); if(a.error) console.log('Audit unavailable:',a.error.code); else console.log('Production dependency audit:',JSON.stringify(a.metadata.vulnerabilities))"
+          node -e "const a=require('./npm-audit-production.json'); if(a.error) console.log('Audit unavailable:',a.error.code); else { console.log('Production dependency audit:',JSON.stringify(a.metadata.vulnerabilities)); for(const [name,v] of Object.entries(a.vulnerabilities||{})) console.log('Audit finding:',name,v.severity,v.range,JSON.stringify(v.fixAvailable),JSON.stringify(v.via.map(x=>typeof x==='string'?x:{title:x.title,range:x.range,url:x.url}))) }"
       - uses: actions/upload-artifact@v4
         with:
           name: dependency-review
