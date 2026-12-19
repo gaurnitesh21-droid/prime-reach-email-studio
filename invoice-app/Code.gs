@@ -88,7 +88,7 @@ function listHistory(){owner_();return history_().map(r=>({id:r[0],number:r[1],r
 function getInvoice(id){owner_();const r=history_().find(x=>x[0]===id);if(!r)throw new Error('Invoice not found');return JSON.parse(r[8]);}
 function active_(kind,id){const r=records_(kind).find(x=>x.id===id&&x.status==='active');if(!r)throw new Error('Select an active '+kind+' record.');return r;}
 function number_(v,label,min=0,max=1e12){if(v===''||v==null)throw new Error(label+' is required');const n=Number(v);if(!Number.isFinite(n)||n<min||n>max)throw new Error('Invalid '+label);return n;}
-function round_(v,d){const f=10**d;return Math.round((v+Number.EPSILON)*f)/f;}
+function round_(v,d){const f=10**d;if(!Number.isFinite(v)||Math.abs(v*f)>Number.MAX_SAFE_INTEGER)throw new Error('Amount exceeds supported precision.');return Math.round((v+Number.EPSILON)*f)/f;}
 function issueInvoice(input){
   owner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
   let pdf;
@@ -118,6 +118,7 @@ function issueInvoice(input){
     if(input.type==='export'&&(!['EXW','FCA','FAS','FOB','CFR','CIF','CPT','CIP','DAP','DPU','DDP'].includes(terms.incoterm)||!terms.namedPlace||!terms.origin||!terms.destination||!terms.taxTreatment))throw new Error('Complete export terms, named place, origin, destination and tax treatment.');
     if(input.type==='export'&&['FOB','FAS','CFR','CIF'].includes(terms.incoterm)&&(!terms.loading||!terms.discharge))throw new Error('Enter both sea ports.');
     const discountRate=number_(input.discount,'discount',0,100),gstRate=number_(input.gst,'GST',0,100);
+    if(input.type==='domestic'&&terms.gstType==='Exempt / nil rated'&&gstRate!==0)throw new Error('Exempt / nil rated requires zero GST.');
     if(input.type==='export'&&terms.taxTreatment==='LUT / without payment of IGST'&&gstRate!==0)throw new Error('LUT requires zero IGST on this PI.');
     const charges=Object.fromEntries(['freight','insurance','packing','handling','other'].map(k=>[k,round_(number_(input[k],k),decimals)]));
     const subtotal=round_(items.reduce((a,p)=>a+p.amount,0),decimals),discount=round_(subtotal*discountRate/100,decimals);
@@ -136,6 +137,7 @@ function issueInvoice(input){
     }
     const number=root+(revision?'-R'+String(revision).padStart(2,'0'):'');
     const snapshot={id:requestId,number,root,revision,createdAt:new Date().toISOString(),type:input.type,template:input.template,design:input.design,currency,decimals,customer,seller,bank,items,terms,charges,discountRate,gstRate,subtotal,discount,taxable,gst,total};
+    snapshot.amountWords=amountWords_(snapshot);
     const json=JSON.stringify(snapshot);if(json.length>45000)throw new Error('Invoice data too long; shorten specifications.');
     const blob=input.design==='original'?originalPdf_(snapshot):enhancedPdf_(snapshot);
     pdf=DriveApp.getFolderById(config_('OUTPUT_FOLDER_ID')).createFile(blob.setName(number.replace(/\//g,'-')+'.pdf'));
@@ -147,12 +149,13 @@ function issueInvoice(input){
 }
 function money_(s,v){return s.currency+' '+Number(v).toLocaleString('en-IN',{minimumFractionDigits:s.decimals,maximumFractionDigits:s.decimals});}
 function join_(a){return a.filter(Boolean).join(' | ');}
-function words_(n){
+function words_(n,indian=false){
   const small=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'],tens=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
   if(n<20)return small[n];if(n<100)return tens[Math.floor(n/10)]+(n%10?' '+small[n%10]:'');
-  for(const [v,label] of [[1e12,'trillion'],[1e9,'billion'],[1e6,'million'],[1000,'thousand'],[100,'hundred']])if(n>=v)return words_(Math.floor(n/v))+' '+label+(n%v?' '+words_(n%v):'');
+  const groups=indian?[[1e7,'crore'],[1e5,'lakh'],[1000,'thousand'],[100,'hundred']]:[[1e12,'trillion'],[1e9,'billion'],[1e6,'million'],[1000,'thousand'],[100,'hundred']];
+  for(const [v,label] of groups)if(n>=v)return words_(Math.floor(n/v),indian)+' '+label+(n%v?' '+words_(n%v,indian):'');
 }
-function amountWords_(s){const scale=10**s.decimals,n=Math.round(s.total*scale),whole=Math.floor(n/scale),frac=n%scale;return s.currency+' '+words_(whole)+(frac?' and '+frac+'/'+scale:'')+' only';}
+function amountWords_(s){const scale=10**s.decimals,n=Math.round(s.total*scale),whole=Math.floor(n/scale),frac=n%scale;return s.currency+' '+words_(whole,s.currency==='INR')+(frac?' and '+frac+'/'+scale:'')+' only';}
 function originalPdf_(s){
   const m=MAP_[s.template],source=SpreadsheetApp.openById(config_('TEMPLATE_ID')).getSheetByName(m.tab);
   const tmp=SpreadsheetApp.create('Temporary PI '+s.id);
@@ -160,6 +163,7 @@ function originalPdf_(s){
     const sh=source.copyTo(tmp);tmp.deleteSheet(tmp.getSheets()[0]);sh.setName('Invoice');
     sh.showRows(m.start,m.cap);sh.getRange(m.control+'3').setValue(s.items.length);sh.getRange(m.control+'4').setValue(s.discountRate);sh.getRange(m.control+'5').setValue(s.gstRate);
     sh.getRange(m.start,1,m.cap,s.template==='export'?10:9).clearContent().clearDataValidations();
+    sh.getRange(m.start,4,m.cap,1).setNumberFormat('@');
     s.items.forEach((p,i)=>{const r=[i+1,p.name,join_([p.make,p.grade,p.specification]),p.hsn,p.packing,p.qty,p.unit,p.rate,p.amount];if(s.template==='export')r.push(p.remarks);sh.getRange(m.start+i,1,1,r.length).setValues([r.map(literal_)]);sh.getRange(m.start+i,8,1,2).setNumberFormat(s.decimals?'#,##0.'+'0'.repeat(s.decimals):'#,##0');});
     if(s.items.length<m.cap)sh.hideRows(m.start+s.items.length,m.cap-s.items.length);
     const c=s.customer,a=s.seller,b=s.bank,t=s.terms,put=(cell,v)=>write_(sh,cell,v),contact=join_([a.phone,a.email,a.website]),buyer=join_([c.contact,c.phone,c.email]);
