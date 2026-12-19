@@ -56,7 +56,7 @@ async function relations(db:D1Database,u:Actor,kind:Kind,v:Row,existing?:Row){
  }
  return owner;
 }
-const audit=(db:D1Database,u:Actor,action:string,entity:string,rid:string,conditional=false)=>db.prepare('INSERT INTO audit_log(id,actor_id,action,entity_type,entity_id) SELECT ?,?,?,?,?'+(conditional?' WHERE changes()=1':'')).bind(id(),u.id,action,entity,rid);
+const audit=(db:D1Database,u:Actor,action:string,entity:string,rid:string,conditional=false,detail='')=>db.prepare('INSERT INTO audit_log(id,actor_id,action,entity_type,entity_id,detail) SELECT ?,?,?,?,?,?'+(conditional?' WHERE changes()=1':'')).bind(id(),u.id,action,entity,rid,detail);
 const entity=(k:Kind)=>({accounts:'account',contacts:'contact',deals:'deal',activities:'activity'}[k]);
 function offset(url:URL){const n=Number(url.searchParams.get('offset')||0);return Number.isSafeInteger(n)&&n>=0&&n<=100000?n:0}
 async function records(r:Request,db:D1Database,u:Actor,kind:Kind,rid?:string){
@@ -79,7 +79,9 @@ async function records(r:Request,db:D1Database,u:Actor,kind:Kind,rid?:string){
   if(!keys.length&&b.archive!==true)fail('No changes');
   if(keys.length)await relations(db,u,kind,{...old,...v},old);
   const assignments=keys.map(k=>k+'=?');if(b.archive===true)assignments.push('archived_at=CURRENT_TIMESTAMP');
-  const results=await db.batch([db.prepare('UPDATE '+kind+' SET '+assignments.join(',')+',version=version+1 WHERE id=? AND version=? AND archived_at IS NULL AND (?=1 OR owner_id=?)').bind(...keys.map(k=>v[k]),rid,ver,elevated(u)?1:0,u.id),audit(db,u,b.archive===true?'archive':'update',entity(kind),rid,true)]);
+  const action=b.archive===true?'archive':kind==='deals'&&'stage_id' in v&&v.stage_id!==old.stage_id?'stage_change':kind==='activities'&&'completed_at' in v&&v.completed_at!==old.completed_at?(v.completed_at?'complete':'reopen'):'update';
+  let detail='';if(action==='stage_change'){const [from,to]=await Promise.all([db.prepare('SELECT name FROM stages WHERE id=?').bind(old.stage_id).first<{name:string}>(),db.prepare('SELECT name FROM stages WHERE id=?').bind(v.stage_id).first<{name:string}>()]);detail=(from?.name||'Previous stage')+' → '+(to?.name||'New stage')}
+  const results=await db.batch([db.prepare('UPDATE '+kind+' SET '+assignments.join(',')+',version=version+1 WHERE id=? AND version=? AND archived_at IS NULL AND (?=1 OR owner_id=?)').bind(...keys.map(k=>v[k]),rid,ver,elevated(u)?1:0,u.id),audit(db,u,action,entity(kind),rid,true,detail)]);
   if(results[0].meta.changes!==1)fail('Record changed. Refresh and retry.',409);
   return json({id:rid});
  }
@@ -145,7 +147,9 @@ async function timeline(db:D1Database,u:Actor,kind:'accounts'|'contacts'|'deals'
  const counts={accounts:4,contacts:3,deals:2,leads:1};
  const activities=await db.prepare('SELECT a.* FROM activities a WHERE a.owner_id=? AND a.archived_at IS NULL AND '+predicates[kind]+' ORDER BY a.created_at DESC,a.id LIMIT 200').bind(owner,...Array(counts[kind]).fill(rid)).all();
  const type=kind==='leads'?'lead':entity(kind);
- const logs=await db.prepare('SELECT a.action,a.created_at,u.display_name AS actor FROM audit_log a JOIN users u ON u.id=a.actor_id WHERE a.entity_type=? AND a.entity_id=? ORDER BY a.created_at DESC LIMIT 100').bind(type,rid).all();
+ const related=kind==='accounts'?" OR (a.entity_type='contact' AND a.entity_id IN (SELECT id FROM contacts WHERE account_id=? AND owner_id=?)) OR (a.entity_type='deal' AND a.entity_id IN (SELECT id FROM deals WHERE account_id=? AND owner_id=?)) OR (a.entity_type='lead' AND a.entity_id IN (SELECT lead_id FROM lead_conversions WHERE account_id=?))":kind==='contacts'?" OR (a.entity_type='deal' AND a.entity_id IN (SELECT id FROM deals WHERE contact_id=? AND owner_id=?)) OR (a.entity_type='lead' AND a.entity_id IN (SELECT lead_id FROM lead_conversions WHERE contact_id=?))":'';
+ const params=kind==='accounts'?[rid,owner,rid,owner,rid]:kind==='contacts'?[rid,owner,rid]:[];
+ const logs=await db.prepare('SELECT a.action,a.detail,a.entity_type,a.created_at,u.display_name AS actor FROM audit_log a JOIN users u ON u.id=a.actor_id WHERE (a.entity_type=? AND a.entity_id=?)'+related+' ORDER BY a.created_at DESC LIMIT 100').bind(type,rid,...params).all();
  return json({record:row,activities:activities.results,events:logs.results,limit:200});
 }
 export async function crm(r:Request,db:D1Database,u:Actor):Promise<Response|null>{
