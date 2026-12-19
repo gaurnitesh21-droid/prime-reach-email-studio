@@ -62,7 +62,9 @@ function offset(url:URL){const n=Number(url.searchParams.get('offset')||0);retur
 async function records(r:Request,db:D1Database,u:Actor,kind:Kind,rid?:string){
  const m=r.method,url=new URL(r.url);
  if(!rid&&m==='GET'){
-  const off=offset(url),rows=await db.prepare('SELECT * FROM '+kind+' WHERE archived_at IS NULL AND (?=1 OR owner_id=?) ORDER BY created_at DESC,id LIMIT 201 OFFSET ?').bind(elevated(u)?1:0,u.id,off).all<Row>();
+  const off=offset(url),q=str(url.searchParams.get('q')||'',250),searchFields={accounts:['name','country','website','industry'],contacts:['name','email','phone','title'],deals:['title','notes','currency'],activities:['title','notes','kind']}[kind];
+  const expression=searchFields.map(f=>"coalesce("+f+",'')").join("||' '||");
+  const rows=await db.prepare('SELECT * FROM '+kind+' WHERE archived_at IS NULL AND (?=1 OR owner_id=?) AND instr(lower('+expression+'),lower(?))>0 ORDER BY created_at DESC,id LIMIT 201 OFFSET ?').bind(elevated(u)?1:0,u.id,q,off).all<Row>();
   return json({items:rows.results.slice(0,200),next:rows.results.length>200?off+200:null});
  }
  if(!rid&&m==='POST'){
@@ -161,5 +163,5 @@ export async function crm(r:Request,db:D1Database,u:Actor):Promise<Response|null
   if(!q)return null;
   if(q[1]==='pipelines')return await pipelines(r,db,u,q[2]);
   return await records(r,db,u,q[1] as Kind,q[2]);
- }catch(e){if(e instanceof Problem)return json({error:e.message},e.status);const msg=String(e);if(/active_dependents|linked_deals/.test(msg))return json({error:'Resolve linked commercial records before changing this record.'},409);if(/conversion_conflict|invalid_account|invalid_contact|invalid_stage|invalid_activity_link|converted_lead_immutable/.test(msg))return json({error:'Related record changed or is unavailable. Refresh and retry.'},409);if(/constraint/i.test(msg))return json({error:'Record conflicts with existing data.'},409);throw e}
+ }catch(e){if(e instanceof Problem)return json({error:e.message},e.status);const msg=String(e);if(/active_dependents|linked_deals|stage_outcome_in_use/.test(msg))return json({error:'Resolve linked commercial records before changing this record.'},409);if(/conversion_conflict|invalid_account|invalid_contact|invalid_stage|invalid_activity_link|converted_lead_immutable/.test(msg))return json({error:'Related record changed or is unavailable. Refresh and retry.'},409);if(/constraint/i.test(msg))return json({error:'Record conflicts with existing data.'},409);throw e}
 }
