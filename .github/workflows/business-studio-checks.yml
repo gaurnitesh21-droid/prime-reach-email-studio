@@ -1,0 +1,48 @@
+name: Business Studio checks
+on:
+  push:
+    branches: [business-studio-crm]
+    paths:
+      - 'business-studio/**'
+      - '.github/workflows/business-studio-checks.yml'
+  pull_request:
+    branches: [pi-management-integration]
+    paths:
+      - 'business-studio/**'
+      - '.github/workflows/business-studio-checks.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: business-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Record production dependency audit
+        run: |
+          npm audit --omit=dev --json > npm-audit-production.json || true
+          node -e "const a=require('./npm-audit-production.json'); if(a.error) console.log('Audit unavailable:',a.error.code); else { console.log('Production dependency audit:',JSON.stringify(a.metadata.vulnerabilities)); for(const [name,v] of Object.entries(a.vulnerabilities||{})) console.log('Audit finding:',name,v.severity,v.range,JSON.stringify(v.fixAvailable),JSON.stringify(v.via.map(x=>typeof x==='string'?x:{title:x.title,range:x.range,url:x.url}))) }"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-review
+          path: |
+            business-studio/npm-audit-production.json
+            business-studio/package-lock.json
+          retention-days: 7
+      - run: npm run build
+      - run: node --experimental-transform-types --test tests/*.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: synthetic-studio-browser-preview
+          path: business-studio/studio-*-smoke.png
+          retention-days: 7

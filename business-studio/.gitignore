@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+
+# Local browser artifacts and sensitive database exports
+studio-*-smoke.png
+*.sql.backup
+backups/
+.env*
+!.env.example
+.dev.vars*
