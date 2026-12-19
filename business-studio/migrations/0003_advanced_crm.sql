@@ -43,3 +43,20 @@ END;
 CREATE TRIGGER workflow_qualified_lead AFTER UPDATE OF status ON leads WHEN NEW.status='qualified' AND OLD.status<>'qualified' AND NEW.archived_at IS NULL BEGIN
  INSERT OR IGNORE INTO workflow_runs(rule_id,lead_id,activity_id) SELECT id,NEW.id,lower(hex(randomblob(16))) FROM workflow_rules WHERE active=1 AND event='lead_qualified';
 END;
+
+CREATE TRIGGER contacts_restore_guard BEFORE UPDATE OF archived_at ON contacts WHEN OLD.archived_at IS NOT NULL AND NEW.archived_at IS NULL BEGIN
+ SELECT CASE WHEN NEW.account_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=NEW.account_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+END;
+
+CREATE TRIGGER deals_restore_guard BEFORE UPDATE OF archived_at ON deals WHEN OLD.archived_at IS NOT NULL AND NEW.archived_at IS NULL BEGIN
+ SELECT CASE WHEN NEW.account_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=NEW.account_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+ SELECT CASE WHEN NEW.contact_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM contacts WHERE id=NEW.contact_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+ SELECT CASE WHEN NEW.lead_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM leads WHERE id=NEW.lead_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+END;
+
+CREATE TRIGGER activities_restore_guard BEFORE UPDATE OF archived_at ON activities WHEN OLD.archived_at IS NOT NULL AND NEW.archived_at IS NULL BEGIN
+ SELECT CASE WHEN NEW.account_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=NEW.account_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+ SELECT CASE WHEN NEW.contact_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM contacts WHERE id=NEW.contact_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+ SELECT CASE WHEN NEW.deal_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM deals WHERE id=NEW.deal_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+ SELECT CASE WHEN NEW.lead_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM leads WHERE id=NEW.lead_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'restore_parent') END;
+END;
