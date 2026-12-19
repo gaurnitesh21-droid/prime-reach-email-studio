@@ -15,7 +15,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: business-studio
@@ -25,6 +25,17 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Record production dependency audit
+        run: |
+          npm audit --omit=dev --json > npm-audit-production.json || true
+          node -e "const a=require('./npm-audit-production.json'); if(a.error) console.log('Audit unavailable:',a.error.code); else console.log('Production dependency audit:',JSON.stringify(a.metadata.vulnerabilities))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-review
+          path: |
+            business-studio/npm-audit-production.json
+            business-studio/package-lock.json
+          retention-days: 7
       - run: npm run build
       - run: node --experimental-transform-types --test tests/*.test.mjs
       - run: npx playwright install --with-deps chromium
