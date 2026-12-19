@@ -4,6 +4,8 @@ Status: development branch only. This is a release checklist, not evidence that 
 
 ## Isolated staging
 
+**Repository visibility check:** the existing repository is public. Do not change its visibility in place because the legacy GitHub Pages app may depend on it. Before connecting real data, create a separate private Business Studio repository with the reviewed source, configure Cloudflare against that repository, and confirm the old site still works. Existing public Git history cannot be made secret retroactively; review it for any exposed credentials and rotate if necessary. No real credentials or database exports belong in either repository.
+
 1. Create a **separate** Cloudflare Pages project, for example prime-reach-studio-staging, with a stable HTTPS pages.dev origin. Connect the private source repository, select business-studio-crm, root business-studio, build npm run build, output dist, Node 22. Disable public preview deployments of other branches or protect them with Cloudflare Access. The app's exact-origin check intentionally rejects alternate preview hostnames.
 2. Create a new D1 database dedicated to staging. Bind it as DB in the staging Pages environment. Copy wrangler.example.toml to a local ignored wrangler.toml, set name, exact APP_ORIGIN and staging database ID. Inspect the selected account/database ID before any remote command. Apply migrations 0001–0008 in order to the staging database only. Migration 0008 intentionally deletes preexisting sessions; no business rows are deleted.
 3. Create a separate Google Cloud OAuth web client with staging redirect URIs:
