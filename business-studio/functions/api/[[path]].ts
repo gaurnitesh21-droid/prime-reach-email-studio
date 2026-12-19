@@ -1,7 +1,8 @@
+import {pi} from '../../server/pi';
 import {mail} from '../../server/mail';
 import {advanced,policy} from '../../server/advanced';
 import {crm} from '../../server/crm';
-interface Env { DB:D1Database; APP_ORIGIN:string; GOOGLE_CLIENT_ID:string; GOOGLE_CLIENT_SECRET:string; MAIL_TOKEN_KEY?:string }
+interface Env { DB:D1Database; APP_ORIGIN:string; GOOGLE_CLIENT_ID:string; GOOGLE_CLIENT_SECRET:string; MAIL_TOKEN_KEY?:string; PI_GOOGLE_REFRESH_TOKEN?:string; PI_TEMPLATE_ID?:string; PI_FOLDER_ID?:string }
 type User={id:string;email:string;display_name:string;role:'admin'|'manager'|'sales'|'accounts';google_sub:string|null};
 type Lead={id:string;name:string;company:string;email:string;country:string;source:string;status:string;owner_id:string;notes:string;version:number;archived_at:string|null;created_at:string;updated_at:string};
 const enc=new TextEncoder();
@@ -58,6 +59,7 @@ async function handler(r:Request,e:Env):Promise<Response>{
  const permissions=await policy(e.DB,u);
  if(p==='/api/me'&&m==='GET')return json({...publicUser(u),permissions});
  if(p==='/api/auth/logout'&&m==='POST'){await e.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await hash(cookie(r,'__Host-pre-session'))).run();return new Response(null,{status:204,headers:{...headers,'Set-Cookie':setCookie('__Host-pre-session','',0)}})}
+ const piResponse=await pi(r,e,u,permissions);if(piResponse)return piResponse;
  const mailResponse=await mail(r,e,u,permissions);if(mailResponse)return mailResponse;
  const advancedResponse=await advanced(r,e.DB,u,permissions);if(advancedResponse)return advancedResponse;
  if(!['admin','manager','sales'].includes(u.role))return json({error:'Permission denied'},403);
