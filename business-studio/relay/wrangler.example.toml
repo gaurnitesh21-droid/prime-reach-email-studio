@@ -1,0 +1,8 @@
+name = "prime-reach-enquiry-relay"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+[vars]
+WEBSITE_ORIGIN = "https://primereachexporters.in"
+STUDIO_ORIGIN = "https://studio.primereachexporters.in"
+# Set TURNSTILE_SECRET and LEAD_WEBHOOK_SECRET as Worker secrets, never in source.
+# Add Cloudflare rate limiting/WAF before production use.
