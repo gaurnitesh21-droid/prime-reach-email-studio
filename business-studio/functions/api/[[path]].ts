@@ -12,9 +12,9 @@ const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Re
 function json(data:unknown,status=200){return new Response(JSON.stringify(data),{status,headers:{...headers,'Content-Type':'application/json; charset=utf-8'}})}
 function redirect(url:string,cookies:string[]=[]){const h=new Headers({...headers,Location:url});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:303,headers:h})}
 async function current(r:Request,e:Env){const token=cookie(r,'__Host-pre-session');if(!/^[a-f0-9]{64}$/.test(token))return null;return e.DB.prepare('SELECT u.id,u.email,u.display_name,u.role,u.google_sub FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1').bind(await hash(token),now()).first<User>()}
-const statuses=['new','contacted','qualified','unqualified','converted'];
+const statuses=['new','contacted','qualified','unqualified'];
 const fields=['name','company','email','country','source','notes','status'] as const;
-function validate(x:unknown,partial=false){if(!x||typeof x!=='object'||Array.isArray(x))throw new Error('Invalid input');const o=x as Record<string,unknown>;const result:Record<string,string>={};for(const f of fields){if(partial&&!(f in o))continue;const v=o[f]??(f==='status'?'new':'');if(typeof v!=='string'||v.length>(f==='notes'?4000:250))throw new Error('Invalid '+f);result[f]=v.trim()}if((!partial||'name' in result)&&!result.name)throw new Error('Name is required');if(result.status&&!statuses.includes(result.status))throw new Error('Invalid status');if(result.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email))throw new Error('Invalid email');return result}
+function validate(x:unknown,partial=false){if(!x||typeof x!=='object'||Array.isArray(x))throw new Error('Invalid input');const o=x as Record<string,unknown>;const result:Record<string,string>={};for(const f of fields){if(partial&&!(f in o))continue;const v=o[f]??(f==='status'?'new':'');if(typeof v!=='string'||v.length>(f==='notes'?4000:250))throw new Error('Invalid '+f);result[f]=v.trim()}if((!partial||'name' in result)&&!result.name)throw new Error('Name is required');if('status' in result&&!statuses.includes(result.status))throw new Error('Invalid status');if(result.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email))throw new Error('Invalid email');return result}
 const elevated=(u:User)=>u.role==='admin'||u.role==='manager';
 const publicUser=(u:User)=>({id:u.id,email:u.email,display_name:u.display_name,role:u.role});
 async function handler(r:Request,e:Env):Promise<Response>{
@@ -38,8 +38,10 @@ async function handler(r:Request,e:Env):Promise<Response>{
   if(!tr.ok)return fail();
   const t=await tr.json() as {access_token?:string};if(!t.access_token)return fail();
   const ur=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token}});if(!ur.ok)return fail();
-  const g=await ur.json() as {sub?:string;email?:string;email_verified?:boolean;name?:string};
+  const g=await ur.json() as {sub?:string;email?:string;email_verified?:boolean;name?:string;hd?:string};
   if(!g.sub||!g.email||g.email_verified!==true)return fail();
+  // For non-Gmail identities require a Google Workspace hosted domain; external email ownership alone is not authoritative.
+  if(!g.email.toLowerCase().endsWith('@gmail.com')&&!g.hd)return fail();
   const u=await e.DB.prepare('SELECT id,email,display_name,role,google_sub FROM users WHERE email=? COLLATE NOCASE AND active=1').bind(g.email).first<User>();
   if(!u||(u.google_sub&&u.google_sub!==g.sub))return fail();
   const linked=await e.DB.prepare('UPDATE users SET google_sub=?,display_name=? WHERE id=? AND active=1 AND (google_sub IS NULL OR google_sub=?) RETURNING id').bind(g.sub,g.name||u.email,u.id,g.sub).first();
