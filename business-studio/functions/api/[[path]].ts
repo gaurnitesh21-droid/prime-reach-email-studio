@@ -1,3 +1,4 @@
+import {orders} from '../../server/orders';
 import {pi} from '../../server/pi';
 import {mail} from '../../server/mail';
 import {advanced,policy} from '../../server/advanced';
@@ -59,6 +60,7 @@ async function handler(r:Request,e:Env):Promise<Response>{
  const permissions=await policy(e.DB,u);
  if(p==='/api/me'&&m==='GET')return json({...publicUser(u),permissions});
  if(p==='/api/auth/logout'&&m==='POST'){await e.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await hash(cookie(r,'__Host-pre-session'))).run();return new Response(null,{status:204,headers:{...headers,'Set-Cookie':setCookie('__Host-pre-session','',0)}})}
+ const orderResponse=await orders(r,e.DB,u,permissions);if(orderResponse)return orderResponse;
  const piResponse=await pi(r,e,u,permissions);if(piResponse)return piResponse;
  const mailResponse=await mail(r,e,u,permissions);if(mailResponse)return mailResponse;
  const advancedResponse=await advanced(r,e.DB,u,permissions);if(advancedResponse)return advancedResponse;
