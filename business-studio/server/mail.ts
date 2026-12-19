@@ -1,3 +1,4 @@
+import {legacyEmail} from './legacy-email.ts';
 import {random,digest,seal,unseal,header,addressList,textValue,checkHtml,attachments,mime} from './mail-core.ts';
 type Actor={id:string;role:string};
 type Env={DB:D1Database;APP_ORIGIN:string;GOOGLE_CLIENT_ID:string;GOOGLE_CLIENT_SECRET:string;MAIL_TOKEN_KEY?:string};
@@ -57,6 +58,7 @@ export async function mail(r:Request,e:Env,u:Actor,p:Record<string,boolean>):Pro
  if(path==='/api/mail/history'&&m==='GET'){if(!p['mail.history'])fail('Permission denied',403);const link=url.searchParams.get('lead_id'),args:unknown[]=[u.role==='admin'?1:0,u.id];let sql='SELECT id,sender,recipient,cc,subject,attachments,mode,status,google_id,created_at,lead_id,contact_id,deal_id FROM mail_history WHERE (?=1 OR actor_id=?)';if(link){sql+=' AND lead_id=?';args.push(id(link))}return json({items:(await db.prepare(sql+' ORDER BY created_at DESC,id LIMIT 200').bind(...args).all()).results})}
  const hist=path.match(/^\/api\/mail\/history\/([a-zA-Z0-9-]+)$/);if(hist&&m==='GET'){if(!p['mail.history'])fail('Permission denied',403);const row=await db.prepare('SELECT * FROM mail_history WHERE id=? AND (?=1 OR actor_id=?)').bind(hist[1],u.role==='admin'?1:0,u.id).first();if(!row)fail('Email not found',404);return json(row)}
  if(!p['mail.compose'])fail('Permission denied',403);
+ if(path==='/api/mail/editor'&&m==='GET')return new Response(legacyEmail,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; frame-src about:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-modals allow-downloads"}});
  if(path==='/api/mail/connect'&&m==='POST')return await link(e,u,obj(await r.json()));
  if(path==='/api/mail/mailboxes'&&m==='GET')return json({items:(await db.prepare('SELECT m.id,m.email,m.shared,m.owner_id,m.version FROM mailboxes m JOIN users o ON o.id=m.owner_id WHERE '+boxScope+' ORDER BY m.email').bind(u.id,u.id,u.id).all()).results});
  if(path==='/api/mail/shared'&&m==='GET'){if(!p['mail.shared.manage'])fail('Permission denied',403);return json({items:(await db.prepare('SELECT id,email,owner_id,active,version FROM mailboxes WHERE shared=1 ORDER BY email').all()).results,grants:(await db.prepare('SELECT * FROM mailbox_grants').all()).results,users:(await db.prepare('SELECT id,email,role FROM users WHERE active=1 ORDER BY email').all()).results})}
