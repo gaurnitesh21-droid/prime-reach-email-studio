@@ -1,4 +1,4 @@
-import {mailPermissions,mailDefaults} from './mail-core';
+import {mailPermissions,mailDefaults} from './mail-core.ts';
 type Actor={id:string;role:string};
 type Row=Record<string,unknown>;
 const uid=()=>crypto.randomUUID();
