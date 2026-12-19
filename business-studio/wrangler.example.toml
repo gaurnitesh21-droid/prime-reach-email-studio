@@ -1,0 +1,12 @@
+name = "prime-reach-business-studio"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "./dist"
+[vars]
+APP_ORIGIN = "https://studio.primereachexporters.in"
+GOOGLE_CLIENT_ID = "REPLACE_WITH_OAUTH_CLIENT_ID"
+[[d1_databases]]
+binding = "DB"
+database_name = "prime-reach-studio"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+# GOOGLE_CLIENT_SECRET must be configured as a Cloudflare secret, not here.
