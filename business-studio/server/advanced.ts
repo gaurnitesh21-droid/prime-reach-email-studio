@@ -1,3 +1,4 @@
+import {integrationPermissions,integrationDefaults} from './integrations.ts';
 import {orderPermissions,orderDefaults} from './orders.ts';
 import {piPermissions,piDefaults} from './pi-core.ts';
 import {mailPermissions,mailDefaults} from './mail-core.ts';
@@ -6,10 +7,10 @@ type Row=Record<string,unknown>;
 const uid=()=>crypto.randomUUID();
 const elevated=(u:Actor)=>['admin','manager'].includes(u.role);
 const crmRole=(u:Actor)=>['admin','manager','sales'].includes(u.role);
-export const permissions=['lead.write','lead.archive','lead.convert','lead.assign','account.write','contact.write','deal.write','activity.write','record.restore','pipeline.configure','data.import','data.export','report.view','target.manage','workflow.manage','field.manage',...mailPermissions,...piPermissions,...orderPermissions] as const;
+export const permissions=['lead.write','lead.archive','lead.convert','lead.assign','account.write','contact.write','deal.write','activity.write','record.restore','pipeline.configure','data.import','data.export','report.view','target.manage','workflow.manage','field.manage',...mailPermissions,...piPermissions,...orderPermissions,...integrationPermissions] as const;
 type Permission=typeof permissions[number];
 const managerOnly=new Set<Permission>(['lead.assign','pipeline.configure','target.manage','workflow.manage','field.manage']);
-export function defaults(role:string):Record<Permission,boolean>{return Object.fromEntries(permissions.map(p=>[p,p.startsWith('order.')?orderDefaults(role)[p]:p.startsWith('pi.')?piDefaults(role)[p]:p.startsWith('mail.')?mailDefaults(role)[p]:role==='admin'||role==='manager'||(role==='sales'&&!managerOnly.has(p))])) as Record<Permission,boolean>}
+export function defaults(role:string):Record<Permission,boolean>{return Object.fromEntries(permissions.map(p=>[p,p.startsWith('integration.')?integrationDefaults(role)[p]:p.startsWith('order.')?orderDefaults(role)[p]:p.startsWith('pi.')?piDefaults(role)[p]:p.startsWith('mail.')?mailDefaults(role)[p]:role==='admin'||role==='manager'||(role==='sales'&&!managerOnly.has(p))])) as Record<Permission,boolean>}
 export async function policy(db:D1Database,u:Actor){const result=defaults(u.role);if(u.role==='manager'||u.role==='sales'){const rows=await db.prepare('SELECT permission,allowed FROM role_permissions WHERE role=?').bind(u.role).all<{permission:Permission;allowed:number}>();for(const r of rows.results)if(permissions.includes(r.permission))result[r.permission]=result[r.permission]&&r.allowed===1}return result}
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 class Problem extends Error{constructor(message:string,public status=400){super(message)}}
