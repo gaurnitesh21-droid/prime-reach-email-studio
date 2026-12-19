@@ -1,3 +1,4 @@
+import {crm} from '../../server/crm';
 interface Env { DB:D1Database; APP_ORIGIN:string; GOOGLE_CLIENT_ID:string; GOOGLE_CLIENT_SECRET:string }
 type User={id:string;email:string;display_name:string;role:'admin'|'manager'|'sales'|'accounts';google_sub:string|null};
 type Lead={id:string;name:string;company:string;email:string;country:string;source:string;status:string;owner_id:string;notes:string;version:number;archived_at:string|null;created_at:string;updated_at:string};
@@ -55,6 +56,7 @@ async function handler(r:Request,e:Env):Promise<Response>{
  if(p==='/api/me'&&m==='GET')return json(publicUser(u));
  if(p==='/api/auth/logout'&&m==='POST'){await e.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await hash(cookie(r,'__Host-pre-session'))).run();return new Response(null,{status:204,headers:{...headers,'Set-Cookie':setCookie('__Host-pre-session','',0)}})}
  if(!['admin','manager','sales'].includes(u.role))return json({error:'Permission denied'},403);
+ const crmResponse=await crm(r,e.DB,u);if(crmResponse)return crmResponse;
  if(p==='/api/leads'&&m==='GET'){
   const rows=await e.DB.prepare('SELECT * FROM leads WHERE archived_at IS NULL AND (?=1 OR owner_id=?) ORDER BY updated_at DESC,id LIMIT 200').bind(elevated(u)?1:0,u.id).all<Lead>();return json({items:rows.results,limit:200});
  }
@@ -72,9 +74,10 @@ async function handler(r:Request,e:Env):Promise<Response>{
   if(!existing)return json({error:'Not found'},404);
   if(existing.version!==body.version)return json({error:'Record changed. Refresh and retry.'},409);
   if(existing.archived_at)return json({error:'Record is archived'},409);
+  if(existing.status==='converted')return json({error:'Converted leads are retained as history'},409);
   const keys=Object.keys(v);if(!keys.length&&body.archive!==true)return json({error:'No changes'},400);
   const assignments=keys.map(k=>k+'=?');const values:unknown[]=keys.map(k=>v[k]);if(body.archive===true)assignments.push('archived_at=CURRENT_TIMESTAMP');
-  const results=await e.DB.batch([e.DB.prepare('UPDATE leads SET '+assignments.join(',')+',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND archived_at IS NULL AND (?=1 OR owner_id=?)').bind(...values,id,body.version,elevated(u)?1:0,u.id),e.DB.prepare('INSERT INTO audit_log(id,actor_id,action,entity_type,entity_id) SELECT ?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),u.id,body.archive===true?'archive':'update','lead',id)]);
+  const results=await e.DB.batch([e.DB.prepare('UPDATE leads SET '+assignments.join(',')+',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND archived_at IS NULL AND status<>\'converted\' AND (?=1 OR owner_id=?)').bind(...values,id,body.version,elevated(u)?1:0,u.id),e.DB.prepare('INSERT INTO audit_log(id,actor_id,action,entity_type,entity_id) SELECT ?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),u.id,body.archive===true?'archive':'update','lead',id)]);
   if(results[0].meta.changes!==1)return json({error:'Record changed. Refresh and retry.'},409);
   return json({id});
  }
