@@ -1,5 +1,5 @@
 import {PDFDocument,StandardFonts,rgb,PDFFont,PDFPage} from 'pdf-lib';
-import {Snapshot,money,amountWords} from './pi-core.ts';
+import {type Snapshot,money,amountWords} from './pi-core.ts';
 import {bytes64} from './mail-core.ts';
 export type PiEnv={GOOGLE_CLIENT_ID:string;GOOGLE_CLIENT_SECRET:string;PI_GOOGLE_REFRESH_TOKEN?:string;PI_TEMPLATE_ID?:string;PI_FOLDER_ID?:string};
 const MAP={domestic:{tab:'Domestic PI',start:17,end:55,cols:9,control:'K'},compact:{tab:'Compact Style PI',start:24,end:66,cols:10,control:'M'},export:{tab:'Proforma Invoice Template',start:26,end:78,cols:10,control:'M'}} as const;
