@@ -75,3 +75,18 @@ CREATE TRIGGER deal_link_update BEFORE UPDATE OF account_id,contact_id,stage_id 
  SELECT CASE WHEN (NEW.contact_id IS NOT OLD.contact_id OR NEW.account_id IS NOT OLD.account_id) AND NEW.contact_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM contacts WHERE id=NEW.contact_id AND owner_id=NEW.owner_id AND account_id IS NEW.account_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_contact') END;
  SELECT CASE WHEN NEW.stage_id IS NOT OLD.stage_id AND NOT EXISTS(SELECT 1 FROM stages s JOIN pipelines p ON p.id=s.pipeline_id WHERE s.id=NEW.stage_id AND p.archived_at IS NULL) THEN RAISE(ABORT,'invalid_stage') END;
 END;
+
+CREATE TRIGGER activity_link_insert BEFORE INSERT ON activities BEGIN
+ SELECT CASE WHEN (NEW.account_id IS NOT NULL)+(NEW.contact_id IS NOT NULL)+(NEW.deal_id IS NOT NULL)+(NEW.lead_id IS NOT NULL)>1 THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.account_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=NEW.account_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.contact_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM contacts WHERE id=NEW.contact_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.deal_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM deals WHERE id=NEW.deal_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.lead_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM leads WHERE id=NEW.lead_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+END;
+CREATE TRIGGER activity_link_update BEFORE UPDATE OF account_id,contact_id,deal_id,lead_id ON activities WHEN NEW.account_id IS NOT OLD.account_id OR NEW.contact_id IS NOT OLD.contact_id OR NEW.deal_id IS NOT OLD.deal_id OR NEW.lead_id IS NOT OLD.lead_id BEGIN
+ SELECT CASE WHEN (NEW.account_id IS NOT NULL)+(NEW.contact_id IS NOT NULL)+(NEW.deal_id IS NOT NULL)+(NEW.lead_id IS NOT NULL)>1 THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.account_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=NEW.account_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.contact_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM contacts WHERE id=NEW.contact_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.deal_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM deals WHERE id=NEW.deal_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+ SELECT CASE WHEN NEW.lead_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM leads WHERE id=NEW.lead_id AND owner_id=NEW.owner_id AND archived_at IS NULL) THEN RAISE(ABORT,'invalid_activity_link') END;
+END;
