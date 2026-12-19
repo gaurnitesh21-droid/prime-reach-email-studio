@@ -47,7 +47,7 @@ function renderMaster(){
 function editMaster(k,r){
  const attrs=f=>'data-master="'+f+'"';
  $('editBody').innerHTML='<h2>'+esc(r.id?'Edit record':'Add record')+'</h2><div class="grid">'+schema[k].map(f=>f==='sellerId'?select(f,r[f],list('sellers'),attrs(f)):field(f,r[f]||'',attrs(f),['address','billing','shipping','specification','intermediary','notify','remarks'].includes(f)?'textarea':'text')).join('')+'</div><div class="actions"><button class="primary" id="saveMaster">Save to Google Sheets</button><button id="cancelMaster">Cancel</button></div>';
- $('editor').showModal();$('cancelMaster').onclick=()=>$('editor').close();$('saveMaster').onclick=()=>action(async()=>{const v={id:r.id,updatedAt:r.updatedAt};document.querySelectorAll('[data-master]').forEach(el=>v[el.dataset.master]=el.value);db=await rpc('saveMaster',k,v);$('editor').close();renderMaster();notify('Saved to Google Sheets.');});
+ $('editor').showModal();$('cancelMaster').onclick=()=>$('editor').close();$('saveMaster').onclick=()=>action(async()=>{const v={id:r.id||'',updatedAt:r.updatedAt||''};document.querySelectorAll('[data-master]').forEach(el=>v[el.dataset.master]=el.value);db=await rpc('saveMaster',k,v);$('editor').close();renderMaster();notify('Saved to Google Sheets.');});
 }
 const attr=k=>'data-field="'+k+'"';
 const f=(k,type='text')=>field(k,form[k],attr(k),type);
@@ -93,12 +93,12 @@ function revision(s){
 function download(url,name){const a=document.createElement('a');a.href=url;a.download=name;a.click();}
 async function getPdf(s){const r=await rpc('pdfData',s.id);const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));return {url:pdfUrl,name:r.name};}
 function showIssued(s){
- issued=s;page='history';renderNav();if(pngUrl)URL.revokeObjectURL(pngUrl);pngBlob=null;pngUrl='';
+ issued=s;page='history';renderNav();if(pngUrl)URL.revokeObjectURL(pngUrl);if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl='';pngBlob=null;pngUrl='';
  $('view').innerHTML='<div class="panel"><h1>'+esc(s.number)+'</h1><p>'+esc(s.customer.name+' · '+s.currency+' '+s.total+' · '+s.design+' design')+'</p><div class="actions"><button class="primary" id="pdf">Download saved PDF</button><button id="previewPdf">Preview saved PDF</button><button id="revise">Create revision</button><button id="historyBack">History</button></div><div id="pdfArea"></div></div><div class="panel"><h2>Shareable invoice image</h2><p class="muted">This is an enhanced image rendering of the saved invoice data, not a screenshot of the original spreadsheet PDF. The saved PDF retains the selected design.</p><div class="actions"><button id="imageBtn">Generate image</button><button id="copyImage" disabled>Copy PI image</button><button id="saveImage" disabled>Save PNG</button></div><img id="image" hidden alt="Generated invoice image"></div><div class="panel"><h2>Email invoice PDF</h2><div class="grid">'+field('Recipient',s.customer.email,'id="to"','email')+field('Subject','Proforma Invoice '+s.number,'id="subject"')+'<div class="wide">'+field('Message','Dear '+s.customer.name+',\n\nPlease find attached our Proforma Invoice '+s.number+'.\n\nRegards,\n'+s.seller.name,'id="message"','textarea')+'</div></div><div class="actions"><button id="draft">Create Gmail draft</button><button class="primary" id="send">Send email</button></div></div>';
  $('pdf').onclick=()=>action(async()=>{const r=await getPdf(s);download(r.url,r.name);});
  $('previewPdf').onclick=()=>action(async()=>{const r=await getPdf(s);const frame=document.createElement('iframe');frame.title='Saved invoice PDF';frame.src=r.url;$('pdfArea').replaceChildren(frame);});
  $('revise').onclick=()=>revision(s);$('historyBack').onclick=()=>go('history');
- $('imageBtn').onclick=()=>action(async()=>{pngBlob=await makeImage(s);pngUrl=URL.createObjectURL(pngBlob);$('image').src=pngUrl;$('image').hidden=false;$('copyImage').disabled=false;$('saveImage').disabled=false;});
+ $('imageBtn').onclick=()=>action(async()=>{pngBlob=await makeImage(s);if(pngUrl)URL.revokeObjectURL(pngUrl);pngUrl=URL.createObjectURL(pngBlob);$('image').src=pngUrl;$('image').hidden=false;$('copyImage').disabled=false;$('saveImage').disabled=false;});
  $('copyImage').onclick=async()=>{try{await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob})]);notify('PI image copied.');}catch(e){notify('Clipboard blocked. Right-click the image and choose Copy Image, or save the PNG.',true);}};
  $('saveImage').onclick=()=>download(pngUrl,s.number.replace(/\//g,'-')+'.png');
  const email=send=>action(async()=>{if(send&&!confirm('Send the saved invoice PDF to '+$('to').value+' now?'))return;notify(await rpc('emailInvoice',s.id,$('to').value,$('subject').value,$('message').value,send));});
@@ -117,7 +117,7 @@ async function makeImage(s){
  band('GOODS & PRICING');
  s.items.forEach((p,i)=>{paragraph((i+1)+'. '+p.name,25,true);paragraph(join([p.make,p.grade,p.specification,'HSN '+p.hsn,p.packing,p.remarks]),20,false,muted);paragraph(p.qty+' '+p.unit+' × '+money(p.rate)+' = '+money(p.amount),22,true);c.fillStyle='#e9e5f1';c.fillRect(50,y,1100,2);y+=14;});
  band('TOTALS');for(const [k,v] of [['Subtotal',s.subtotal],['Discount',-s.discount],...Object.entries(s.charges),['GST @ '+s.gstRate+'%',s.gst]])if(v!==0||k==='Subtotal')paragraph(k+': '+money(v),22);
- c.fillStyle=purple;c.fillRect(40,y,1120,64);txt('TOTAL: '+money(s.total),55,y+16,30,true,'white');y+=80;
+ c.fillStyle=purple;c.fillRect(40,y,1120,64);txt('TOTAL: '+money(s.total),55,y+16,30,true,'white');y+=80;if(s.amountWords)paragraph(s.amountWords,20);
  band('COMMERCIAL TERMS');Object.entries(t).filter(([k,v])=>v).forEach(([k,v])=>paragraph(k.replace(/([A-Z])/g,' $1')+': '+v,20));
  band('BANK & REMITTANCE');paragraph(join([b.beneficiary,b.name,b.branch,'A/C '+b.account,b.ifsc,b.swift,b.adCode,b.address,b.intermediary]),20);paragraph('For '+a.name+' | '+join([a.signatory,a.designation]),20,true);paragraph('Proforma invoice — not a tax invoice.',18,false,muted);
  if(y+40>canvas.height)throw new Error('Image is too long. Use the PDF.');
