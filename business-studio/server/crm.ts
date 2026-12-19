@@ -94,7 +94,7 @@ function stagesInput(raw:unknown):Stage[]{
  return stages;
 }
 async function pipelines(r:Request,db:D1Database,u:Actor,rid?:string){
- if(r.method==='GET'&&!rid){const [p,s]=await db.batch([db.prepare('SELECT id,name,version FROM pipelines WHERE archived_at IS NULL ORDER BY name'),db.prepare('SELECT s.* FROM stages s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.archived_at IS NULL ORDER BY s.position')]);return json({items:p.results.map(x=>({...x,stages:s.results.filter(y=>y.pipeline_id===x.id)}))})}
+ if(r.method==='GET'&&!rid){const [p,s]=await db.batch<Row>([db.prepare('SELECT id,name,version FROM pipelines WHERE archived_at IS NULL ORDER BY name'),db.prepare('SELECT s.* FROM stages s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.archived_at IS NULL ORDER BY s.position')]);return json({items:p.results.map(x=>({...x,stages:s.results.filter(y=>y.pipeline_id===x.id)}))})}
  if(!elevated(u))fail('Only managers and admins can configure pipelines',403);
  if(r.method==='POST'&&!rid){
   const b=obj(await r.json()),name=str(b.name,100,true),ss=stagesInput(b.stages).map(s=>({...s,id:id()})),pid=id();
@@ -119,11 +119,11 @@ async function pipelines(r:Request,db:D1Database,u:Actor,rid?:string){
 }
 async function convert(r:Request,db:D1Database,u:Actor,rid:string){
  const b=obj(await r.json()),l=await scoped(db,u,'leads',rid,false);
- if(!l||l.archived_at)fail('Lead unavailable',404);
+ if(!l||l.archived_at)return fail('Lead unavailable',404);
  const prior=await db.prepare('SELECT account_id,contact_id,deal_id FROM lead_conversions WHERE lead_id=?').bind(rid).first();
  if(prior)return json(prior);
  const ver=version(b.version);if(l.version!==ver||l.status!=='qualified')fail('Only current qualified leads can be converted',409);
- const account=ref(b.account_id),name=account?'':str(b.account_name??l.company??l.name,250,true),aid=account||id(),cid=id();
+ const account=ref(b.account_id),name=account?'':str(b.account_name??(l.company||l.name),250,true),aid=account||id(),cid=id();
  if(account){const a=await scoped(db,u,'accounts',account);if(a?.owner_id!==l.owner_id)fail('Account must have the same owner')}
  if(typeof b.create_deal!=='boolean')fail('Choose whether to create a deal');
  const did=b.create_deal?id():null,stage=did?ref(b.stage_id):null,title=did?str(b.deal_title,250,true):null;
@@ -134,7 +134,7 @@ async function convert(r:Request,db:D1Database,u:Actor,rid:string){
  return json({account_id:aid,contact_id:cid,deal_id:did},201);
 }
 async function timeline(db:D1Database,u:Actor,kind:'accounts'|'contacts'|'deals'|'leads',rid:string){
- const row=await scoped(db,u,kind,rid,false);if(!row)fail('Not found',404);
+ const row=await scoped(db,u,kind,rid,false);if(!row)return fail('Not found',404);
  const owner=row.owner_id;
  const predicates={
  accounts:"(a.account_id=? OR a.contact_id IN (SELECT id FROM contacts WHERE account_id=?) OR a.deal_id IN (SELECT id FROM deals WHERE account_id=?) OR a.lead_id IN (SELECT lead_id FROM lead_conversions WHERE account_id=?))",
