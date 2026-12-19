@@ -46,7 +46,8 @@ async function deliver(r:Request,e:Env,u:Actor,p:Record<string,boolean>){const d
  status='uncertain';const endpoint=mode==='send'?'messages/send':'drafts';const result=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+endpoint,{method:'POST',headers:{Authorization:'Bearer '+t.access_token,'Content-Type':'application/json'},body:JSON.stringify(mode==='send'?{raw}:{message:{raw}})});
  if(result.ok){const response=await result.json() as {id?:string};if(response.id){googleId=response.id;status=mode==='send'?'sent':'drafted'}}else if(result.status>=400&&result.status<500&&result.status!==408&&result.status!==429)status='failed';
  }catch{/* pending/uncertain is never automatically retried */}
- await db.batch([db.prepare('UPDATE mail_history SET status=?,google_id=? WHERE id=?').bind(status,googleId,ref),audit(db,u,status,'email',ref)]);return json({id:ref,status,google_id:googleId});
+ const linkedRef=Object.entries(refs).find(([,value])=>value!==null);
+ await db.batch([db.prepare('UPDATE mail_history SET status=?,google_id=? WHERE id=?').bind(status,googleId,ref),audit(db,u,status,'email',ref),...(linkedRef&&['sent','drafted'].includes(status)?[audit(db,u,'email_'+status,linkedRef[0].replace('_id',''),String(linkedRef[1]))]:[])]);return json({id:ref,status,google_id:googleId});
 }
 export async function mail(r:Request,e:Env,u:Actor,p:Record<string,boolean>):Promise<Response|null>{
  const url=new URL(r.url),path=url.pathname,m=r.method,db=e.DB;if(!path.startsWith('/api/mail/'))return null;
