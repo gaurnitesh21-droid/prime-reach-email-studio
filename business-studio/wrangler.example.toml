@@ -10,3 +10,9 @@ database_name = "prime-reach-studio"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
 # GOOGLE_CLIENT_SECRET must be configured as a Cloudflare secret, not here.
+
+# INTEGRATION_TOKEN_KEY: independent random 32-byte base64 encryption key, secret.
+# LEAD_WEBHOOK_SECRET: independent high-entropy server-relay signing secret.
+# LEAD_WEBHOOK_OWNER_ID: active CRM user ID (configure as a server variable).
+# PI_GOOGLE_REFRESH_TOKEN: authorized business Google credential, secret.
+# PI_FOLDER_ID: private business Drive folder, configured server-side.
