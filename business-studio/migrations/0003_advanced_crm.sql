@@ -1,4 +1,5 @@
 -- Phase 3: additive, no existing business records removed.
+ALTER TABLE leads ADD COLUMN mutation_token TEXT;
 ALTER TABLE users ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 CREATE TABLE role_permissions(role TEXT NOT NULL CHECK(role IN ('manager','sales')),permission TEXT NOT NULL,allowed INTEGER NOT NULL CHECK(allowed IN(0,1)),PRIMARY KEY(role,permission));
 CREATE TRIGGER protect_last_admin BEFORE UPDATE OF role,active ON users WHEN OLD.role='admin' AND OLD.active=1 AND (NEW.role<>'admin' OR NEW.active=0) BEGIN
