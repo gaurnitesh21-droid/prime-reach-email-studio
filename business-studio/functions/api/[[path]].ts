@@ -1,3 +1,4 @@
+import {advanced,policy} from '../../server/advanced';
 import {crm} from '../../server/crm';
 interface Env { DB:D1Database; APP_ORIGIN:string; GOOGLE_CLIENT_ID:string; GOOGLE_CLIENT_SECRET:string }
 type User={id:string;email:string;display_name:string;role:'admin'|'manager'|'sales'|'accounts';google_sub:string|null};
@@ -53,34 +54,12 @@ async function handler(r:Request,e:Env):Promise<Response>{
  }
  const u=await current(r,e);
  if(!u)return json({error:'Sign in required'},401);
- if(p==='/api/me'&&m==='GET')return json(publicUser(u));
+ const permissions=await policy(e.DB,u);
+ if(p==='/api/me'&&m==='GET')return json({...publicUser(u),permissions});
  if(p==='/api/auth/logout'&&m==='POST'){await e.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await hash(cookie(r,'__Host-pre-session'))).run();return new Response(null,{status:204,headers:{...headers,'Set-Cookie':setCookie('__Host-pre-session','',0)}})}
+ const advancedResponse=await advanced(r,e.DB,u,permissions);if(advancedResponse)return advancedResponse;
  if(!['admin','manager','sales'].includes(u.role))return json({error:'Permission denied'},403);
  const crmResponse=await crm(r,e.DB,u);if(crmResponse)return crmResponse;
- if(p==='/api/leads'&&m==='GET'){
-  const rows=await e.DB.prepare('SELECT * FROM leads WHERE archived_at IS NULL AND (?=1 OR owner_id=?) ORDER BY updated_at DESC,id LIMIT 200').bind(elevated(u)?1:0,u.id).all<Lead>();return json({items:rows.results,limit:200});
- }
- if(p==='/api/leads'&&m==='POST'){
-  let v:Record<string,string>;try{v=validate(await r.json())}catch(err){return json({error:err instanceof Error?err.message:'Invalid input'},400)}
-  const id=crypto.randomUUID();
-  await e.DB.batch([e.DB.prepare('INSERT INTO leads(id,name,company,email,country,source,status,owner_id,notes) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,v.name,v.company,v.email,v.country,v.source,v.status,u.id,v.notes),e.DB.prepare('INSERT INTO audit_log(id,actor_id,action,entity_type,entity_id) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),u.id,'create','lead',id)]);
-  return json({id},201);
- }
- const match=p.match(/^\/api\/leads\/([a-f0-9-]{36})$/);
- if(match&&m==='PATCH'){
-  const id=match[1];let body:Record<string,unknown>,v:Record<string,string>;
-  try{body=await r.json() as Record<string,unknown>;v=validate(body,true);if(!Number.isInteger(body.version)||Number(body.version)<1)throw new Error('Version required');if('archive' in body&&typeof body.archive!=='boolean')throw new Error('Invalid archive flag');}catch(err){return json({error:err instanceof Error?err.message:'Invalid input'},400)}
-  const existing=await e.DB.prepare('SELECT * FROM leads WHERE id=? AND (?=1 OR owner_id=?)').bind(id,elevated(u)?1:0,u.id).first<Lead>();
-  if(!existing)return json({error:'Not found'},404);
-  if(existing.version!==body.version)return json({error:'Record changed. Refresh and retry.'},409);
-  if(existing.archived_at)return json({error:'Record is archived'},409);
-  if(existing.status==='converted')return json({error:'Converted leads are retained as history'},409);
-  const keys=Object.keys(v);if(!keys.length&&body.archive!==true)return json({error:'No changes'},400);
-  const assignments=keys.map(k=>k+'=?');const values:unknown[]=keys.map(k=>v[k]);if(body.archive===true)assignments.push('archived_at=CURRENT_TIMESTAMP');
-  const results=await e.DB.batch([e.DB.prepare('UPDATE leads SET '+assignments.join(',')+',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND archived_at IS NULL AND status<>\'converted\' AND (?=1 OR owner_id=?)').bind(...values,id,body.version,elevated(u)?1:0,u.id),e.DB.prepare('INSERT INTO audit_log(id,actor_id,action,entity_type,entity_id) SELECT ?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),u.id,body.archive===true?'archive':'update','lead',id)]);
-  if(results[0].meta.changes!==1)return json({error:'Record changed. Refresh and retry.'},409);
-  return json({id});
- }
  return json({error:'Not found'},404);
 }
 export const onRequest:PagesFunction<Env>=async({request,env})=>{try{return await handler(request,env)}catch{return json({error:'Service unavailable'},503)}};
